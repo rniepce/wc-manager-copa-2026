@@ -3,12 +3,22 @@
   import { get } from 'svelte/store';
   import { teamById } from '../lib/teams';
   import { autoLineup } from '../lib/lineup';
-  import { MatchEngine, type MatchStats } from '../lib/engine/match';
+  import { MatchEngine, type MatchStats, type PlayerMatch } from '../lib/engine/match';
   import { defaultOpponentTactics, opponentLineup } from '../lib/engine/ai';
   import { penaltyShootout, type ShootoutResult } from '../lib/engine/penalties';
+  import { commentary } from '../lib/engine/commentary';
+  import { TACTIC_LABELS } from '../lib/engine/tactics';
+  import { cohesionReport, cohesionPct } from '../lib/engine/cohesion';
+  import { ovrColor } from '../lib/ui';
   import { haptics } from '../lib/haptics';
-  import { myTeamId, opponentId, tactics, starters, lastResult, go } from '../stores';
+  import { reportUserMatch } from '../lib/tournamentFlow';
+  import type { Tactics } from '../lib/types';
+  import { myTeamId, opponentId, tactics, starters, lastResult, gameMode, tournament, tournamentMatchId, go } from '../stores';
   import type { MatchEvent, Player, Side } from '../lib/types';
+
+  $: isTournament = $gameMode === 'tournament';
+  $: koMatch = isTournament && $tournament != null && $tournamentMatchId != null
+    && ($tournament.matches.find((m) => m.id === $tournamentMatchId)?.stage ?? 'group') !== 'group';
 
   const MIN_PER_SEC = 0.6; // 1x: ~150s de partida
 
@@ -43,6 +53,27 @@
   let subOpen = false;
   let subStep: 'out' | 'in' = 'out';
   let outNo = -1;
+
+  // pausa / intervalo / prorrogação / ajustes ao vivo
+  let pauseReason: 'half' | 'red' | 'manual' | null = null;
+  let htReport = '';
+  let htRatings: PlayerMatch[] = [];
+  let tacticsModalOpen = false;
+  let etPrompt = false;
+  let htShown = false;
+  let lastRedHome = 0;
+  let lt: Tactics = { ...$tactics };
+  const ratingColor = (v: number) => (v >= 7.5 ? '#2bd47a' : v >= 6.7 ? '#7ed957' : v >= 5.8 ? '#ffd24a' : '#ff7a7a');
+  const energyColor = (e: number) => (e >= 65 ? '#2bd47a' : e >= 45 ? '#ffd24a' : '#ff7a7a');
+  const TACT = [
+    { key: 'mentality', label: 'Mentalidade', values: ['defensivo', 'equilibrado', 'ofensivo'] },
+    { key: 'lineHeight', label: 'Linha', values: ['recuada', 'media', 'alta'] },
+    { key: 'pressing', label: 'Pressão', values: ['baixa', 'media', 'alta'] },
+    { key: 'passing', label: 'Passe', values: ['curto', 'misto', 'longo'] },
+    { key: 'tempo', label: 'Ritmo', values: ['lento', 'normal', 'rapido'] },
+    { key: 'width', label: 'Largura', values: ['estreito', 'normal', 'aberto'] },
+  ] as const;
+  const tlabels = TACTIC_LABELS as Record<string, Record<string, string>>;
 
   onMount(() => {
     if (!home || !away) { go('select'); return; }
@@ -95,7 +126,18 @@
       lastScorers = engine.scorers.length;
       celebrate(s.side, s.name);
     }
-    if (engine.finished && !ended) { ended = true; playing = false; finishUp(); }
+    // intervalo
+    if (!htShown && engine.minute >= 45 && !engine.finished) { htShown = true; openPause('half'); }
+    // expulsão do nosso time → abre ajustes
+    if (engine.redCards.home > lastRedHome) {
+      lastRedHome = engine.redCards.home;
+      if (!engine.finished && pauseReason == null && !ended) openPause('red');
+    }
+    // fim de jogo / prorrogação (mata-mata jogável)
+    if (engine.finished && !ended && !etPrompt) {
+      if (isTournament && koMatch && hg === ag && engine.fullTime < 120 && !pens) { etPrompt = true; playing = false; }
+      else { ended = true; playing = false; finishUp(); }
+    }
   }
 
   function frame(ts: number) {
@@ -127,6 +169,18 @@
     finishUp();
   }
 
+  function cardsFor(side: Side) {
+    const ps = Object.values(engine.pstats[side]);
+    return { y: ps.reduce((s, p) => s + p.yellow, 0), r: engine.redCards[side] };
+  }
+  function reportTournament() {
+    reportUserMatch({
+      userGoals: hg, oppGoals: ag,
+      userCards: cardsFor('home'), oppCards: cardsFor('away'),
+      pensUser: pens ? pens.home : undefined, pensOpp: pens ? pens.away : undefined,
+    });
+  }
+
   // barras comparativas das estatísticas
   const share = (h: number, a: number) => (h + a === 0 ? 50 : (h / (h + a)) * 100);
   $: statRows = [
@@ -137,11 +191,20 @@
     { label: 'Faltas', h: statsH.fouls, a: statsA.fouls, suf: '' },
   ];
 
-  // ---- substituições ----
-  function openSub() {
-    if (engine.subsUsed.home >= 5) return;
-    playing = false; subStep = 'out'; outNo = -1; subOpen = true;
+  // ---- pausa / ajustes ----
+  function openPause(reason: 'half' | 'red' | 'manual') {
+    playing = false;
+    pauseReason = reason;
+    if (reason === 'half' && engine) {
+      const p = engine.possessionPct().home;
+      htReport = commentary.assistant(engine.goals.home, engine.goals.away, p, engine.stats.home.shots, engine.stats.away.shots);
+      htRatings = engine.ratingsNow('home').filter((r) => r.onPitch).sort((a, b) => b.fatigue - a.fatigue);
+    }
   }
+  function closePause() { pauseReason = null; tacticsModalOpen = false; subOpen = false; playing = true; }
+
+  // ---- substituições ----
+  function openSub() { if (engine.subsUsed.home >= 5) return; subStep = 'out'; outNo = -1; subOpen = true; }
   $: onPitchHome = engine ? engine.onPitch.home.map((o) => o.player) : [];
   function benchHome(): Player[] {
     if (!home) return [];
@@ -152,8 +215,21 @@
   function chooseIn(no: number) {
     engine.substitute('home', outNo, no);
     haptics.sub();
-    subOpen = false; feed = engine.events.slice(-10).reverse(); playing = true;
+    subOpen = false; feed = engine.events.slice(-10).reverse(); subsHome = engine.subsUsed.home;
   }
+
+  // ---- táticas ao vivo ----
+  function openTactics() { lt = { ...engine.setup.home.tactics }; tacticsModalOpen = true; }
+  function liveTactic(key: keyof Tactics, value: string | boolean) {
+    lt = { ...lt, [key]: value };
+    engine.setup.home.tactics = lt;
+    tactics.update((t) => ({ ...t, [key]: value }));
+  }
+  $: cohPct = engine ? cohesionPct(cohesionReport(engine.onPitch.home.map((o) => o.player), lt).score) : 50;
+  const cohColor = (p: number) => (p >= 66 ? '#2bd47a' : p >= 52 ? '#7ed957' : p >= 44 ? '#ffd24a' : '#ff7a7a');
+
+  // ---- prorrogação jogável ----
+  function startET() { etPrompt = false; engine.beginExtraTime(); playing = true; }
 </script>
 
 <div class="screen match">
@@ -214,12 +290,12 @@
         <button class:active={speed === s} on:click={() => (speed = s)}>{s}×</button>
       {/each}
     </div>
-    <button class="ctl sub" on:click={openSub} disabled={ended || subsHome >= 5}>🔁 {subsHome}/5</button>
+    <button class="ctl sub" on:click={() => openPause('manual')} disabled={ended}>🔁 {subsHome}/5</button>
   </div>
 </div>
 
 {#if subOpen}
-  <div class="sheet-bg" on:click={() => { subOpen = false; playing = true; }} role="presentation">
+  <div class="sheet-bg high" on:click={() => (subOpen = false)} role="presentation">
     <div class="sheet" on:click|stopPropagation on:keydown|stopPropagation={() => {}} role="dialog" aria-modal="true" tabindex="-1" aria-label="Substituição">
       <div class="sheet-h">{subStep === 'out' ? 'Quem sai?' : 'Quem entra?'}</div>
       <div class="sheet-list">
@@ -237,7 +313,74 @@
           {/each}
         {/if}
       </div>
-      <button class="btn-ghost wide" on:click={() => { subOpen = false; playing = true; }}>Cancelar</button>
+      <button class="btn-ghost wide" on:click={() => (subOpen = false)}>Voltar</button>
+    </div>
+  </div>
+{/if}
+
+{#if tacticsModalOpen}
+  <div class="sheet-bg high" on:click={() => (tacticsModalOpen = false)} role="presentation">
+    <div class="sheet" on:click|stopPropagation on:keydown|stopPropagation={() => {}} role="dialog" aria-modal="true" tabindex="-1" aria-label="Táticas ao vivo">
+      <div class="sheet-h">Táticas ao vivo</div>
+      <div class="coh"><span>Entrosamento</span><b style="color:{cohColor(cohPct)}">{cohPct}%</b></div>
+      <div class="coh-bar"><span style="width:{cohPct}%; background:{cohColor(cohPct)}"></span></div>
+      <div class="tac-list">
+        {#each TACT as o (o.key)}
+          <div class="tac-row">
+            <div class="tl">{o.label}</div>
+            <div class="tseg">
+              {#each o.values as v}
+                <button class:on={lt[o.key] === v} on:click={() => liveTactic(o.key, v)}>{tlabels[o.key][v]}</button>
+              {/each}
+            </div>
+          </div>
+        {/each}
+        <button class="tac-toggle" class:on={lt.counter} on:click={() => liveTactic('counter', !lt.counter)}>Contra-ataque · {lt.counter ? 'LIGADO' : 'desligado'}</button>
+      </div>
+      <button class="btn-primary wide" on:click={() => (tacticsModalOpen = false)}>Aplicar ›</button>
+    </div>
+  </div>
+{/if}
+
+{#if pauseReason}
+  <div class="pmenu-bg" role="presentation">
+    <div class="pmenu" role="dialog" aria-modal="true" tabindex="-1">
+      {#if pauseReason === 'half'}
+        <div class="pm-h">⏸ Intervalo · {hg} × {ag}</div>
+        <div class="pm-report"><span class="who">🧑‍🏫 Auxiliar:</span> {htReport}</div>
+        <div class="pm-rtitle"><span>Jogador</span><span>Condição · Nota</span></div>
+        <div class="pm-ratings">
+          {#each htRatings as r (r.no)}
+            <div class="pr">
+              <span class="prn">{r.name}</span>
+              <span class="prfat" title="Condição física"><span class="ff" style="width:{Math.round((1 - r.fatigue) * 100)}%; background:{energyColor((1 - r.fatigue) * 100)}"></span></span>
+              <span class="prb" style="background:{ratingColor(r.rating)}">{r.rating.toFixed(1)}</span>
+            </div>
+          {/each}
+        </div>
+      {:else if pauseReason === 'red'}
+        <div class="pm-h red">🟥 Expulsão!</div>
+        <div class="pm-sub">Você ficou com um a menos — reorganize a equipe.</div>
+      {:else}
+        <div class="pm-h">⏸ Ajustes</div>
+        <div class="pm-sub">Faça substituições ou mude as táticas.</div>
+      {/if}
+      <div class="pm-actions">
+        <button class="pm-b" on:click={openSub} disabled={subsHome >= 5}>🔁 Substituir · {subsHome}/5</button>
+        <button class="pm-b" on:click={openTactics}>♟️ Mudar táticas</button>
+        <button class="btn-primary" on:click={closePause}>{pauseReason === 'half' ? 'Iniciar 2º tempo ›' : 'Continuar ›'}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if etPrompt}
+  <div class="end">
+    <div class="end-card">
+      <div class="end-t">Empate em 90'</div>
+      <div class="end-score">{home?.flag} {hg} × {ag} {away?.flag}</div>
+      <div class="pens-win">Vai para a prorrogação!</div>
+      <div class="end-actions"><button class="btn-primary" on:click={startET}>▶ Iniciar prorrogação</button></div>
     </div>
   </div>
 {/if}
@@ -262,10 +405,16 @@
         <div class="pens-win">{pens.winner === 'home' ? home?.name : away?.name} venceu nas penalidades!</div>
       {/if}
       <div class="end-actions">
-        {#if hg === ag && !pens}
+        {#if hg === ag && !pens && (isTournament ? koMatch : true)}
           <button class="btn-ghost wide" on:click={runPens}>⚽ Disputar pênaltis</button>
         {/if}
-        <button class="btn-primary" on:click={() => go('result')}>Ver resultado ›</button>
+        {#if !(isTournament && koMatch && hg === ag && !pens)}
+          {#if isTournament}
+            <button class="btn-primary" on:click={reportTournament}>Continuar ›</button>
+          {:else}
+            <button class="btn-primary" on:click={() => go('result')}>Ver resultado ›</button>
+          {/if}
+        {/if}
       </div>
     </div>
   </div>
@@ -357,4 +506,41 @@
   @keyframes gcIn { 0% { transform: scale(0.3) rotate(-6deg); opacity: 0; } 60% { transform: scale(1.12) rotate(2deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
   @keyframes burst { 0% { transform: scale(0.2); opacity: 0.6; } 100% { transform: scale(1.6); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .goal-cel .burst, .score.pulse { animation: none; } }
+
+  /* sub/táticas sheets acima do menu de pausa */
+  .sheet-bg.high { z-index: 60; }
+
+  /* menu de pausa / intervalo / expulsão */
+  .pmenu-bg { position: fixed; inset: 0; z-index: 50; background: rgba(2,12,8,.72); backdrop-filter: blur(4px); display: flex; align-items: flex-end; }
+  .pmenu { width: 100%; max-width: 540px; margin: 0 auto; background: linear-gradient(180deg, var(--card), var(--bg-2)); border-top: 1px solid var(--line-2); border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + var(--safe-bottom)); box-shadow: 0 -10px 40px rgba(0,0,0,.5); animation: popIn .3s cubic-bezier(.2,.9,.25,1) both; }
+  .pm-h { font-family: var(--display); font-size: 22px; text-transform: uppercase; letter-spacing: .5px; text-align: center; }
+  .pm-h.red { color: var(--danger); text-shadow: 0 0 18px rgba(255,77,94,.4); }
+  .pm-sub { text-align: center; color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .pm-report { background: rgba(43,237,125,.06); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; font-size: 13px; line-height: 1.45; margin: 12px 0; }
+  .pm-report .who { color: var(--accent); font-weight: 800; }
+  .pm-rtitle { display: flex; justify-content: space-between; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 4px 2px 6px; }
+  .pm-ratings { display: flex; flex-direction: column; gap: 5px; max-height: 32vh; overflow-y: auto; margin-bottom: 12px; }
+  .pr { display: flex; align-items: center; gap: 9px; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; }
+  .prn { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prfat { width: 58px; height: 6px; border-radius: 3px; background: rgba(0,0,0,.4); overflow: hidden; flex: none; }
+  .prfat .ff { display: block; height: 100%; border-radius: 3px; transition: width .3s; }
+  .prb { font-family: var(--display); font-size: 13px; color: #052017; border-radius: 7px; padding: 1px 6px; min-width: 30px; text-align: center; }
+  .pm-actions { display: flex; flex-direction: column; gap: 9px; margin-top: 6px; }
+  .pm-b { padding: 13px; background: var(--card-2); border: 1px solid var(--line-2); border-radius: 12px; font-weight: 700; font-size: 14px; box-shadow: 0 3px 0 #08231a; }
+  .pm-b:active { transform: translateY(3px); box-shadow: 0 1px 0 #08231a; }
+  .pm-actions .btn-primary { width: 100%; margin-top: 2px; }
+
+  /* táticas ao vivo */
+  .coh { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-size: 14px; margin: 4px 0 6px; }
+  .coh b { font-family: var(--display); font-size: 18px; }
+  .coh-bar { height: 7px; border-radius: 4px; background: rgba(0,0,0,.3); overflow: hidden; margin-bottom: 12px; }
+  .coh-bar span { display: block; height: 100%; border-radius: 4px; transition: width .2s, background .2s; }
+  .tac-list { display: flex; flex-direction: column; gap: 9px; max-height: 46vh; overflow-y: auto; margin-bottom: 12px; }
+  .tac-row .tl { font-size: 12px; font-weight: 700; margin-bottom: 5px; color: var(--muted); }
+  .tseg { display: flex; gap: 5px; }
+  .tseg button { flex: 1; padding: 9px 3px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; font-weight: 600; font-size: 12px; }
+  .tseg button.on { background: var(--accent); color: #04241a; border-color: var(--accent); }
+  .tac-toggle { width: 100%; padding: 11px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-weight: 700; font-size: 13px; }
+  .tac-toggle.on { background: linear-gradient(180deg, var(--accent), var(--accent-deep)); color: #04241a; border-color: var(--accent); }
+  .wide { width: 100%; }
 </style>

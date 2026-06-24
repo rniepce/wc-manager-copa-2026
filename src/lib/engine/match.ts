@@ -55,7 +55,6 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 
 const BEAT = 0.72;
-const FULL = 90;
 const emptyStats = (): MatchStats => ({ shots: 0, onTarget: 0, corners: 0, fouls: 0 });
 
 export class MatchEngine {
@@ -70,6 +69,7 @@ export class MatchEngine {
   scorers: Scorer[] = [];
 
   minute = 0;
+  fullTime = 90; // vira 120 na prorrogação
   possession: Side = Math.random() < 0.5 ? 'home' : 'away';
   ball = { y: 50 }; // 0 = gol do mando, 100 = gol do visitante
   momentum = 0;
@@ -149,9 +149,33 @@ export class MatchEngine {
       this.acc -= BEAT;
       this.minute += BEAT;
       if (!this.halfDone && this.minute >= 45) { this.halfDone = true; this.push(45, 'half', null, commentary.half()); }
-      if (this.minute >= FULL) { this.minute = FULL; this.finish(); break; }
+      if (this.minute >= this.fullTime) { this.minute = this.fullTime; this.finish(); break; }
       this.resolveBeat();
     }
+  }
+
+  private ratePlayer(ps: PlayerMatch, result: 'win' | 'draw' | 'loss' | 'live'): number {
+    let r = 6.0 + ps.goals * 1.1 + ps.assists * 0.7;
+    if (ps.pos === 'GK') r += ps.saves * 0.22 - ps.conceded * 0.3;
+    else r += ps.tackles * 0.06;
+    r -= ps.yellow * 0.3 + (ps.red ? 1.5 : 0);
+    if (result === 'win') r += 0.4; else if (result === 'loss') r -= 0.25;
+    return Math.round(clamp(r, 4, 10) * 10) / 10;
+  }
+
+  /** Notas provisórias durante a partida (sem bônus de resultado). */
+  ratingsNow(side: Side): PlayerMatch[] {
+    return Object.values(this.pstats[side])
+      .map((ps) => ({ ...ps, rating: this.ratePlayer(ps, 'live') }))
+      .sort((a, b) => b.rating - a.rating);
+  }
+
+  /** Inicia a prorrogação (mais 30'), usada no mata-mata jogável. */
+  beginExtraTime() {
+    if (this.fullTime >= 120) return;
+    this.fullTime = 120;
+    this.finished = false;
+    this.push(90, 'info', null, 'Prorrogação! Mais 30 minutos.');
   }
 
   private finish() {
@@ -159,17 +183,10 @@ export class MatchEngine {
     this.finished = true;
     for (const side of ['home', 'away'] as Side[]) {
       const result = this.goals[side] > this.goals[this.other(side)] ? 'win' : this.goals[side] < this.goals[this.other(side)] ? 'loss' : 'draw';
-      for (const ps of Object.values(this.pstats[side])) {
-        let r = 6.0 + ps.goals * 1.1 + ps.assists * 0.7;
-        if (ps.pos === 'GK') r += ps.saves * 0.22 - ps.conceded * 0.3;
-        else r += ps.tackles * 0.06;
-        r -= ps.yellow * 0.3 + (ps.red ? 1.5 : 0);
-        r += result === 'win' ? 0.4 : result === 'loss' ? -0.25 : 0;
-        ps.rating = Math.round(clamp(r, 4, 10) * 10) / 10;
-      }
+      for (const ps of Object.values(this.pstats[side])) ps.rating = this.ratePlayer(ps, result);
     }
     const { home, away } = this.setup;
-    this.push(FULL, 'fulltime', null, commentary.fulltime(home.team.name, this.goals.home, this.goals.away, away.team.name));
+    this.push(this.fullTime, 'fulltime', null, commentary.fulltime(home.team.name, this.goals.home, this.goals.away, away.team.name));
   }
 
   private resolveBeat() {

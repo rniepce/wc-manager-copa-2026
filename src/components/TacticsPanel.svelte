@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tactics, myTeamId, starters, go } from '../stores';
+  import { tactics, myTeamId, starters, gameMode, go } from '../stores';
   import { TACTIC_LABELS } from '../lib/engine/tactics';
   import { cohesionReport, cohesionPct } from '../lib/engine/cohesion';
   import { teamById } from '../lib/teams';
@@ -75,7 +75,11 @@
   </div>
 
   <div class="footer-bar">
-    <button class="btn-primary" on:click={() => go('opponent')}>Escolher adversário ›</button>
+    {#if $gameMode === 'tournament'}
+      <button class="btn-primary" on:click={() => go('tournament')}>Confirmar ›</button>
+    {:else}
+      <button class="btn-primary" on:click={() => go('opponent')}>Escolher adversário ›</button>
+    {/if}
   </div>
 </div>
 

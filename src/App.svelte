@@ -9,6 +9,7 @@
   import OpponentSelect from './components/OpponentSelect.svelte';
   import MatchView from './components/MatchView.svelte';
   import ResultView from './components/ResultView.svelte';
+  import TournamentHub from './components/TournamentHub.svelte';
 
   let splash = true;
   onMount(() => {
@@ -31,6 +32,8 @@
   <MatchView />
 {:else if $screen === 'result'}
   <ResultView />
+{:else if $screen === 'tournament'}
+  <TournamentHub />
 {/if}
 
 {#if splash}

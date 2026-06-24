@@ -4,15 +4,22 @@
   import { autoLineup } from '../lib/lineup';
   import { ovrColor } from '../lib/ui';
   import { haptics } from '../lib/haptics';
-  import { myTeamId, starters, tactics, go } from '../stores';
+  import { startTournament } from '../lib/tournamentFlow';
+  import { myTeamId, starters, tactics, gameMode, tournament, go } from '../stores';
   import type { Team } from '../lib/types';
 
   let mode: 'group' | 'rating' = 'group';
+  let entryMode: 'amistoso' | 'copa' = 'amistoso';
   $: groups = teamsByGroup();
   $: ranked = teamsByRating();
 
   function choose(team: Team) {
     haptics.select();
+    if (entryMode === 'copa') {
+      startTournament(team.id);
+      return;
+    }
+    gameMode.set('exhibition');
     myTeamId.set(team.id);
     starters.set(autoLineup(team, get(tactics).formation));
     go('lineup');
@@ -32,6 +39,16 @@
   </header>
 
   <div class="scroll">
+    {#if $tournament && $tournament.stage !== 'done'}
+      <button class="resume" on:click={() => go('tournament')}>🏆 Continuar Copa do Mundo ›</button>
+    {/if}
+
+    <div class="mode2">
+      <button class:active={entryMode === 'amistoso'} on:click={() => (entryMode = 'amistoso')}>⚽ Amistoso</button>
+      <button class:active={entryMode === 'copa'} on:click={() => (entryMode = 'copa')}>🏆 Copa 2026</button>
+    </div>
+    <p class="modehint">{entryMode === 'copa' ? 'Escolha sua seleção e dispute a Copa do Mundo inteira.' : 'Escolha sua seleção para uma partida avulsa.'}</p>
+
     <div class="seg">
       <button class:active={mode === 'group'} on:click={() => (mode = 'group')}>Grupos</button>
       <button class:active={mode === 'rating'} on:click={() => (mode = 'rating')}>Ranking</button>
@@ -93,6 +110,14 @@
     font-family: var(--display); font-weight: 400; text-transform: uppercase; letter-spacing: 1px; font-size: 14px; color: var(--muted);
   }
   .seg button.active { background: linear-gradient(180deg, var(--accent), var(--accent-deep)); color: #04241a; box-shadow: 0 2px 10px rgba(43, 237, 125, 0.3); }
+
+  .resume { width: 100%; padding: 14px; margin-bottom: 14px; background: linear-gradient(180deg, var(--accent-2), var(--gold-deep)); color: #2a2000; font-family: var(--display); font-size: 16px; letter-spacing: 0.5px; text-transform: uppercase; border-radius: 13px; box-shadow: 0 4px 0 #8a6a14, 0 0 22px rgba(255,210,74,.2); }
+  .resume:active { transform: translateY(3px); box-shadow: 0 1px 0 #8a6a14; }
+  .mode2 { display: flex; gap: 8px; margin-bottom: 8px; }
+  .mode2 button { flex: 1; padding: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 13px; font-family: var(--display); font-size: 15px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); box-shadow: 0 3px 0 #08231a; }
+  .mode2 button:active { transform: translateY(3px); box-shadow: 0 1px 0 #08231a; }
+  .mode2 button.active { background: linear-gradient(180deg, #1a4a34, #103626); color: var(--text); border-color: var(--accent); box-shadow: 0 3px 0 #08231a, 0 0 16px rgba(43,237,125,.2); }
+  .modehint { font-size: 12px; color: var(--muted); margin: 0 2px 16px; }
 
   .grp { display: flex; align-items: center; gap: 9px; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin: 20px 0 9px; font-weight: 800; }
   .gg { font-family: var(--display); font-size: 15px; color: #04241a; background: var(--accent); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; letter-spacing: 0; }

@@ -4,7 +4,7 @@
   import { FORMATIONS, FORMATION_NAMES } from '../lib/formations';
   import { autoLineup, benchFor, playerByNo } from '../lib/lineup';
   import { posColor, ovrColor, POS_LABEL } from '../lib/ui';
-  import { myTeamId, starters, tactics, go } from '../stores';
+  import { myTeamId, starters, tactics, gameMode, go } from '../stores';
   import type { FormationName } from '../lib/types';
 
   $: team = teamById($myTeamId);
@@ -52,7 +52,7 @@
 
 <div class="screen">
   <div class="app-bar">
-    <button class="back" on:click={() => go('select')} aria-label="Voltar">‹</button>
+    <button class="back" on:click={() => go($gameMode === 'tournament' ? 'tournament' : 'select')} aria-label="Voltar">‹</button>
     <h2>{team?.flag} {team?.name} — Escalação</h2>
     <button class="back" on:click={() => go('squad')} aria-label="Ver elenco">👤</button>
   </div>

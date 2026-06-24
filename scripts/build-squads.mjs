@@ -75,6 +75,24 @@ const TEAM_META = {
 // 2. Reputação de clubes (por palavra-chave no nome). Define a força base e
 //    diferencia jogadores dentro do mesmo elenco.
 // ----------------------------------------------------------------------------
+// Nomes das seleções em português (a busca interna continua pelo nome em inglês)
+const PT_NAMES = {
+  'Czech Republic': 'Tchéquia', 'Mexico': 'México', 'South Africa': 'África do Sul',
+  'South Korea': 'Coreia do Sul', 'Bosnia and Herzegovina': 'Bósnia e Herzegovina',
+  'Canada': 'Canadá', 'Qatar': 'Catar', 'Switzerland': 'Suíça', 'Brazil': 'Brasil',
+  'Haiti': 'Haiti', 'Morocco': 'Marrocos', 'Scotland': 'Escócia', 'Australia': 'Austrália',
+  'Paraguay': 'Paraguai', 'Turkey': 'Turquia', 'United States': 'Estados Unidos',
+  'Curaçao': 'Curaçao', 'Ecuador': 'Equador', 'Germany': 'Alemanha', 'Ivory Coast': 'Costa do Marfim',
+  'Japan': 'Japão', 'Netherlands': 'Países Baixos', 'Sweden': 'Suécia', 'Tunisia': 'Tunísia',
+  'Belgium': 'Bélgica', 'Egypt': 'Egito', 'Iran': 'Irã', 'New Zealand': 'Nova Zelândia',
+  'Cape Verde': 'Cabo Verde', 'Saudi Arabia': 'Arábia Saudita', 'Spain': 'Espanha',
+  'Uruguay': 'Uruguai', 'France': 'França', 'Iraq': 'Iraque', 'Norway': 'Noruega',
+  'Senegal': 'Senegal', 'Algeria': 'Argélia', 'Argentina': 'Argentina', 'Austria': 'Áustria',
+  'Jordan': 'Jordânia', 'Colombia': 'Colômbia', 'DR Congo': 'RD Congo', 'Portugal': 'Portugal',
+  'Uzbekistan': 'Uzbequistão', 'Croatia': 'Croácia', 'England': 'Inglaterra', 'Ghana': 'Gana',
+  'Panama': 'Panamá',
+};
+
 const CLUB_TIERS = {
   elite: ['real madrid', 'barcelona', 'manchester city', 'bayern', 'paris saint-germain',
     'liverpool', 'arsenal', 'inter milan', 'internazionale', 'manchester united', 'chelsea',
@@ -343,7 +361,7 @@ for (const t of teams) {
   const rating = Math.round(top11.reduce((s, p) => s + p.overall, 0) / 11);
   final.push({
     id: slugify(t.name),
-    name: t.name,
+    name: PT_NAMES[t.name] || t.name,
     code: meta.code,
     flag: meta.flag,
     group: t.group,
