@@ -1,0 +1,201 @@
+:root {
+  --bg: #04140f;
+  --bg-2: #0a2519;
+  --card: #0e2c20;
+  --card-2: #123528;
+  --line: #1d5240;
+  --line-2: #2c7a5b;
+  --text: #eafff4;
+  --muted: #8fc7af;
+  --accent: #2bed7d;
+  --accent-deep: #11a455;
+  --accent-2: #ffd24a;
+  --gold-deep: #c9971f;
+  --home: #3b82ff;
+  --away: #ff4d5e;
+  --danger: #ff6b6b;
+  --glow: rgba(43, 237, 125, 0.45);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --display: 'Anton', 'Arial Narrow', sans-serif;
+  --body: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--body);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  color: var(--text);
+  overscroll-behavior: none;
+  background:
+    radial-gradient(130% 60% at 50% -8%, rgba(43, 237, 125, 0.14), transparent 60%),
+    radial-gradient(90% 50% at 50% 108%, rgba(43, 237, 125, 0.07), transparent 70%),
+    linear-gradient(180deg, #082a1d 0%, #051710 52%, #030d09 100%);
+  background-attachment: fixed;
+}
+
+/* textura: traves de gramado + granulado de refletor */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 46px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  background-size: auto, 160px 160px;
+  opacity: 0.5;
+  mix-blend-mode: soft-light;
+}
+
+#app {
+  max-width: 540px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 1;
+}
+
+h1, h2, h3 { margin: 0; font-weight: 700; }
+
+button {
+  font-family: var(--body);
+  cursor: pointer;
+  border: none;
+  color: var(--text);
+  background: var(--card-2);
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  transition: transform 0.06s ease, box-shadow 0.12s ease;
+}
+button:active { transform: scale(0.97); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ---------- app bar / header de jogo ---------- */
+.app-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(12px + var(--safe-top)) 14px 11px;
+  position: sticky;
+  top: 0;
+  background: linear-gradient(180deg, rgba(10, 40, 28, 0.96), rgba(6, 26, 18, 0.7));
+  backdrop-filter: blur(10px);
+  z-index: 10;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, transparent, var(--accent), transparent) 1;
+  box-shadow: 0 1px 14px rgba(43, 237, 125, 0.12);
+}
+.app-bar h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 21px;
+  letter-spacing: 0.5px;
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-transform: uppercase;
+}
+.app-bar .back {
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  font-size: 20px;
+  width: 42px; height: 42px;
+  display: grid; place-items: center;
+  border-radius: 13px;
+  flex: none;
+}
+
+.screen { flex: 1; display: flex; flex-direction: column; min-height: 0; animation: screenIn 0.42s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; }
+
+.footer-bar {
+  padding: 12px 14px calc(14px + var(--safe-bottom));
+  border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(10, 37, 25, 0.6), var(--bg-2));
+  display: flex;
+  gap: 10px;
+}
+
+/* ---------- botões "físicos" estilo jogo ---------- */
+.btn-primary {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #3bf58e 0%, #1bc169 60%, #12a557 100%);
+  color: #042b18;
+  font-family: var(--display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  padding: 16px;
+  font-size: 19px;
+  border-radius: 16px;
+  box-shadow: 0 6px 0 #0a6e38, 0 12px 24px rgba(43, 237, 125, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.btn-primary:active { transform: translateY(4px); box-shadow: 0 2px 0 #0a6e38, 0 6px 14px rgba(43, 237, 125, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+.btn-primary::after {
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.45) 50%, transparent 62%);
+  transform: translateX(-130%);
+  animation: sheen 4s ease-in-out infinite;
+}
+.btn-ghost {
+  background: linear-gradient(180deg, #16402f, #0e2c20);
+  border: 1px solid var(--line-2);
+  padding: 15px 18px;
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  font-size: 16px;
+  border-radius: 14px;
+  box-shadow: 0 4px 0 #08231a, inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.btn-ghost:active { transform: translateY(3px); box-shadow: 0 1px 0 #08231a; }
+
+.muted { color: var(--muted); }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card-2); border: 1px solid var(--line);
+  padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+}
+.flag { font-size: 1.25em; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4)); }
+
+/* nota geral estilo carta FUT */
+.ovr {
+  font-family: var(--display);
+  font-weight: 400;
+  border-radius: 9px;
+  padding: 3px 8px 2px;
+  font-size: 15px;
+  color: #052017;
+  min-width: 34px; text-align: center; display: inline-block;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 4px rgba(0, 0, 0, 0.18);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+@keyframes screenIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes sheen {
+  0%, 55% { transform: translateX(-130%); }
+  100% { transform: translateX(130%); }
+}
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen { animation: none; }
+  .btn-primary::after { animation: none; }
+}
